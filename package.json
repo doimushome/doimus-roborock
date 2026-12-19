@@ -16,7 +16,7 @@
     ]
   },
   "dependencies": {
-    "mqtt": "^5.15.0"
+    "mqtt": "^5.18.0"
   },
   "scripts": {
     "test": "node --test test/*.test.js"
