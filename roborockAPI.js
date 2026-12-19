@@ -145,6 +145,9 @@ class RoborockAPI {
     this.baseURL = normalizeBaseURL(options.baseURL);
     this.username = options.username;
     this.password = options.password;
+    // An explicit sign-in must verify the credentials it was given instead of
+    // trusting a session cached from an earlier sign-in.
+    this.ignoreCache = Boolean(options.ignoreCache);
     // Stable across runs: the vendor ties an emailed code to the client id
     // that asked for it.
     this.deviceIdentifier = loadDeviceIdentifier();
@@ -270,13 +273,6 @@ class RoborockAPI {
 
   async init() {
     try {
-      if (!this.username || !this.password) {
-        this.log.error(
-          "Roborock config missing email/password — configure the plugin in the Doimus app.",
-        );
-        return false;
-      }
-
       try {
         await this._connect();
       } catch (err) {
@@ -303,7 +299,7 @@ class RoborockAPI {
   // on bad credentials so the setup-time connection test can report the vendor's
   // own message instead of a later "no devices".
   async _connect() {
-    const cached = this._loadSession();
+    const cached = this.ignoreCache ? null : this._loadSession();
     if (cached && cached.token && cached.rriot) {
       this.userData = { token: cached.token, rriot: cached.rriot };
       this.baseURL = cached.baseURL || this.baseURL || BASE_URLS[0];
@@ -317,6 +313,12 @@ class RoborockAPI {
         this.userData = null;
         this.authToken = null;
       }
+    }
+
+    if (!this.username || !this.password) {
+      throw new Error(
+        "No saved Roborock session to use — sign in again from the plugin settings in the Doimus app.",
+      );
     }
 
     await this._loginToAccount();

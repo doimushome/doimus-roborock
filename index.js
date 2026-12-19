@@ -142,6 +142,7 @@ module.exports = {
         verificationCode: cfg.verificationCode || "",
         country: cfg.country || "",
         countryCode: cfg.countryCode || "",
+        ignoreCache: Boolean(cfg.ignoreCache),
       });
 
     roborock = new RoborockAPI({
@@ -193,7 +194,7 @@ module.exports = {
         if (!email || !password) {
           return { ok: false, message: "Enter your Roborock email and password, then tap Sign in." };
         }
-        const prober = probeFor({ email, password });
+        const prober = probeFor({ email, password, ignoreCache: true });
         try {
           const count = await prober.testConnection();
           loginState = { step: "idle" };
@@ -233,6 +234,7 @@ module.exports = {
           email: loginState.email,
           password: loginState.password,
           verificationCode: code,
+          ignoreCache: true,
         });
         try {
           const count = await prober.testConnection();
