@@ -1,0 +1,15 @@
+# gitleaks configuration — see https://github.com/gitleaks/gitleaks
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Third-party dependencies are not first-party source"
+paths = [
+  '''node_modules''',
+]
+
+[[rules]]
+id = "generic-api-key"
+  [rules.allowlist]
+  description = "Test fixtures carry synthetic keys and reference-implementation vectors, not real credentials"
+  paths = ['''^test/''']

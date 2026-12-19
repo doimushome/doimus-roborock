@@ -1,0 +1,30 @@
+{
+  "name": "doimus-roborock",
+  "version": "0.0.3",
+  "description": "Doimus plugin for Roborock vacuum cleaners via cloud API",
+  "license": "Apache-2.0",
+  "main": "index.js",
+  "doimus": {
+    "type": "native",
+    "test_action": "testConfig",
+    "actions": [
+      {
+        "name": "roborock.login",
+        "label": "Sign in with Roborock",
+        "scope": "plugin"
+      }
+    ]
+  },
+  "dependencies": {
+    "mqtt": "^5.15.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/doimushome/doimus-roborock.git"
+  },
+  "bugs": "https://github.com/doimushome/doimus-roborock/issues",
+  "homepage": "https://github.com/doimushome/doimus-roborock#readme"
+}

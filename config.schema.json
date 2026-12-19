@@ -1,0 +1,83 @@
+{
+  "schema": {
+    "signIn": {
+      "type": "web_login",
+      "title": "Sign in with Roborock",
+      "description": "Sign in to your Roborock account. Your password is used only to sign in and then forgotten — it is never saved on this hub. If your account uses two-step verification, Roborock emails a code: enter it on the next step.",
+      "buttonLabel": "Sign in with Roborock",
+      "doneLabel": "Signed in",
+      "action": "roborock.login",
+      "codeAction": "roborock.loginCode",
+      "statusAction": "roborock.status",
+      "submitLabel": "Sign in",
+      "fields": [
+        { "name": "email", "label": "E-mail", "type": "text", "placeholder": "you@example.com", "autocomplete": "username" },
+        { "name": "password", "label": "Password", "type": "password", "autocomplete": "current-password" }
+      ]
+    },
+    "baseURL": {
+      "type": "string",
+      "title": "Your Roborock region",
+      "default": "https://usiot.roborock.com",
+      "advanced": true,
+      "description": "Where your Roborock account lives. Most people never need to touch this — if the region is wrong, the plugin works it out on its own.",
+      "oneOf": [
+        { "title": "America", "enum": ["https://usiot.roborock.com"] },
+        { "title": "Europe", "enum": ["https://euiot.roborock.com"] },
+        { "title": "China", "enum": ["https://cniot.roborock.com"] },
+        { "title": "Asia", "enum": ["https://api.roborock.com"] }
+      ]
+    },
+    "verificationCode": {
+      "type": "string",
+      "title": "Verification code (only if the sign-in page did not ask)",
+      "advanced": true,
+      "placeholder": "123456",
+      "description": "Fallback only: if Roborock emailed you a code and the sign-in page has nowhere to put it, paste it here. Each code works once — afterwards the plugin stays signed in by itself."
+    },
+    "localHosts": {
+      "type": "string",
+      "title": "Vacuum address on your network (optional)",
+      "advanced": true,
+      "placeholder": "192.168.1.50",
+      "description": "Leave empty normally — the plugin finds the vacuum itself. Only fill this in if the vacuum keeps disappearing, using the address shown in your router."
+    },
+    "country": {
+      "type": "string",
+      "title": "Account country (optional)",
+      "advanced": true,
+      "placeholder": "IT",
+      "description": "Leave empty normally. Only needed if signing in fails: Roborock usually tells the plugin this itself."
+    },
+    "countryCode": {
+      "type": "string",
+      "title": "Account country code (optional)",
+      "advanced": true,
+      "placeholder": "39",
+      "description": "Leave empty normally — it goes with the country above and is only needed if signing in fails."
+    },
+    "skipDevices": {
+      "type": "string",
+      "title": "Vacuums to skip",
+      "advanced": true,
+      "description": "Leave empty normally. Comma-separated vacuum IDs for any vacuum you do not want shown.",
+      "placeholder": "device_id_1, device_id_2"
+    },
+    "pollInterval": {
+      "type": "integer",
+      "title": "How often to check the vacuum (seconds)",
+      "default": 60,
+      "minimum": 10,
+      "maximum": 3600,
+      "advanced": true,
+      "description": "How often the app refreshes the vacuum's state. The default is fine for almost everyone."
+    },
+    "debugMode": {
+      "type": "boolean",
+      "title": "Detailed technical log",
+      "default": false,
+      "advanced": true,
+      "description": "Only for troubleshooting a problem with support. Leave off normally."
+    }
+  }
+}
