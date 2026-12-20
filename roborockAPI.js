@@ -188,6 +188,8 @@ class RoborockAPI {
 
     this.idCounter = 0;
     this.pendingRequests = new Map();
+    this.mapPendingRequests = new Map();
+    this.mapParts = new Map();
 
     this.onDeviceUpdate = null;
     this._lastLoginError = null;
@@ -887,6 +889,8 @@ class RoborockAPI {
         if (this.onDeviceUpdate && parsed && !parsed.id) {
           this.onDeviceUpdate(duid, parsed.result || dps);
         }
+      } else if (decoded.protocol === 300 || decoded.protocol === 301) {
+        this._handleMapResponse(decoded);
       } else if (decoded.protocol === 500) {
         this.debug(`MQTT protocol 500 message for ${duid}`);
       }
@@ -933,6 +937,7 @@ class RoborockAPI {
         decrypted = parsed.payload;
       }
 
+      parsed.rawPayload = decrypted;
       try {
         parsed.payload = JSON.parse(decrypted.toString("utf8"));
       } catch (_) {
@@ -1032,32 +1037,11 @@ class RoborockAPI {
   async _sendCommand(duid, method, params = []) {
     const messageID = this._getRequestId();
     const timestamp = Math.floor(Date.now() / 1000);
-    const protocol = 101;
-
-    const inner = { id: messageID, method, params: params || [] };
-    const payloadStr = JSON.stringify({ dps: { [protocol]: JSON.stringify(inner) }, t: timestamp });
-
-    const localKey = this.localKeys.get(duid);
-    if (!localKey) {
+    const msg = this._encodeCloudRequest(duid, { id: messageID, method, params: params || [] }, timestamp);
+    if (!msg) {
       this.log.error(`No localKey for device ${duid}`);
       return null;
     }
-
-    const aesKey = sessionKey(timestamp, localKey);
-    const cipher = crypto.createCipheriv("aes-128-ecb", aesKey, null);
-    const encrypted = Buffer.concat([cipher.update(payloadStr), cipher.final()]);
-
-    const { seq: currentSeq, random: currentRandom } = _nextSeq();
-    const msg = Buffer.alloc(23 + encrypted.length);
-    msg.write("1.0");
-    msg.writeUint32BE(currentSeq, 3);
-    msg.writeUint32BE(currentRandom, 7);
-    msg.writeUint32BE(timestamp, 11);
-    msg.writeUint16BE(protocol, 15);
-    msg.writeUint16BE(encrypted.length, 17);
-    encrypted.copy(msg, 19);
-    const crc32 = zlib.crc32(msg.subarray(0, msg.length - 4));
-    msg.writeUint32BE(crc32, msg.length - 4);
 
     return new Promise((resolve, reject) => {
       if (!this.mqttClient || !this.mqttClient.connected) {
@@ -1085,6 +1069,96 @@ class RoborockAPI {
   _getRequestId() {
     if (this.idCounter >= 9999) this.idCounter = 0;
     return this.idCounter++;
+  }
+
+  // The map response arrives on the MQTT channel as protocol 300/301 parts
+  // sharing a random/timestamp key, instead of the normal RPC response. Parts
+  // are buffered until contiguous, then the body is decrypted with the
+  // request nonce and gzip-decompressed.
+  _handleMapResponse(decoded) {
+    const payload = decoded.rawPayload;
+    if (!payload || payload.length < 24) return;
+    const key = `${decoded.random}:${decoded.timestamp}`;
+    const parts = this.mapParts.get(key) || new Map();
+    parts.set(decoded.seq, { last: decoded.protocol === 301, payload });
+    const seqs = [...parts.keys()].sort((a, b) => a - b);
+    const first = seqs[0];
+    const last = seqs[seqs.length - 1];
+    if (!parts.get(last).last || last - first + 1 !== seqs.length) {
+      this.mapParts.set(key, parts);
+      return;
+    }
+    this.mapParts.delete(key);
+    const combined = Buffer.concat(seqs.map((seq) => parts.get(seq).payload));
+    const endpoint = combined.subarray(0, 8).toString("latin1");
+    const requestId = combined.readUInt16LE(16);
+    const pending = this.mapPendingRequests.get(requestId);
+    if (!pending || endpoint !== pending.endpoint) return;
+    clearTimeout(pending.timer);
+    this.mapPendingRequests.delete(requestId);
+    try {
+      const decipher = crypto.createDecipheriv("aes-128-cbc", pending.nonce, Buffer.alloc(16));
+      const decrypted = Buffer.concat([decipher.update(combined.subarray(24)), decipher.final()]);
+      pending.resolve(zlib.gunzipSync(decrypted));
+    } catch (err) {
+      pending.reject(new Error(`Map decode failed: ${err.message}`));
+    }
+  }
+
+  _encodeCloudRequest(duid, inner, timestamp) {
+    const localKey = this.localKeys.get(duid);
+    if (!localKey) return null;
+    const payloadStr = JSON.stringify({ dps: { 101: JSON.stringify(inner) }, t: timestamp });
+    const aesKey = sessionKey(timestamp, localKey);
+    const cipher = crypto.createCipheriv("aes-128-ecb", aesKey, null);
+    const encrypted = Buffer.concat([cipher.update(payloadStr), cipher.final()]);
+    const { seq: currentSeq, random: currentRandom } = _nextSeq();
+    const msg = Buffer.alloc(23 + encrypted.length);
+    msg.write("1.0");
+    msg.writeUint32BE(currentSeq, 3);
+    msg.writeUint32BE(currentRandom, 7);
+    msg.writeUint32BE(timestamp, 11);
+    msg.writeUint16BE(101, 15);
+    msg.writeUint16BE(encrypted.length, 17);
+    encrypted.copy(msg, 19);
+    msg.writeUint32BE(zlib.crc32(msg.subarray(0, msg.length - 4)), msg.length - 4);
+    return msg;
+  }
+
+  // Fetch the active map blob over the cloud RPC channel.
+  async getMap(duid) {
+    return new Promise((resolve, reject) => {
+      if (!this.mqttClient || !this.mqttClient.connected) {
+        reject(new Error("MQTT not connected"));
+        return;
+      }
+      if (!this.rriot || !this.rriot.k) {
+        reject(new Error("No Roborock cloud session"));
+        return;
+      }
+      const messageID = this._getRequestId();
+      const timestamp = Math.floor(Date.now() / 1000);
+      const endpoint = crypto.createHash("md5").update(this.rriot.k).digest().subarray(8, 14).toString("base64");
+      const nonce = crypto.randomBytes(16);
+      const inner = {
+        id: messageID,
+        method: "get_map_v1",
+        params: [],
+        security: { endpoint, nonce: nonce.toString("hex") },
+      };
+      const msg = this._encodeCloudRequest(duid, inner, timestamp);
+      if (!msg) {
+        reject(new Error(`No localKey for device ${duid}`));
+        return;
+      }
+      const timer = setTimeout(() => {
+        this.mapPendingRequests.delete(messageID);
+        reject(new Error("Map request timed out"));
+      }, 20000);
+      this.mapPendingRequests.set(messageID, { resolve, reject, timer, endpoint, nonce });
+      this.mqttClient.publish(`rr/m/i/${this.rriot.u}/${this.mqttUser}/${duid}`, msg, { qos: 1 });
+      this.debug(`Requested map for ${duid} (id: ${messageID})`);
+    });
   }
 
   getDeviceInfo(duid) {
@@ -1288,6 +1362,11 @@ class RoborockAPI {
       clearTimeout(timeout);
     }
     this.pendingRequests.clear();
+    for (const [, { timer }] of this.mapPendingRequests) {
+      clearTimeout(timer);
+    }
+    this.mapPendingRequests.clear();
+    this.mapParts.clear();
   }
 }
 

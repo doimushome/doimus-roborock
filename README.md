@@ -44,12 +44,17 @@ Each vacuum is registered as a single `vacuum` device that carries the controls 
 |---|---|---|
 | Vacuum | `vacuum` | `on`, `paused`, `charging`, `fan_power`, `charge`, `dust_collection`, `washing`, `error_code`, `map_name`, `room`, `carpet_mode`, `child_lock`, `sound_volume`, `battery`, `battery_low`, `empty_bin`, `wash_mop`, `find_me`, `clean_room` |
 
-### A note on the map picture
+### Map picture
 
-The vacuum's map is fetched as an opaque blob. Turning it into a floor plan means parsing the vendor's map format and drawing it, which the reference implementation gets from a separate package rather than from its own source. That is a piece of work in its own right; what is here is the map's identity and its rooms, not the picture.
+The plugin fetches the vacuum's active map over the cloud map channel, renders
+a clean-room floor-plan PNG (rooms in distinct colours, dock and robot markers),
+caches it under `$DOIMUS_DATA/doimus-roborock-map-<duid>.png` and publishes it
+as the device's `map_latest` image (refreshed at start and every 10 minutes).
+The mobile vacuum detail sheet shows the latest map above its controls.
 
 Based on [homebridge-roborock-vacuum](https://github.com/tasict/homebridge-roborock-vacuum) (MIT).
 The local transport follows [python-roborock](https://github.com/Python-roborock/python-roborock) (Apache-2.0).
+The clean-room map container layout was referenced from [vacuum-map-parser-roborock](https://github.com/PiotrMachowski/Python-package-vacuum-map-parser-roborock) (Apache-2.0).
 
 ## License
 

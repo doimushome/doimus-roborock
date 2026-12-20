@@ -6,6 +6,7 @@
   "main": "index.js",
   "doimus": {
     "type": "native",
+    "permissions": ["camera"],
     "test_action": "testConfig",
     "actions": [
       {

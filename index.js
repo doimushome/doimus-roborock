@@ -1,4 +1,8 @@
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const { deriveState } = require("./roborockState");
+const { buildMapPng } = require("./map");
 
 const registeredDevices = new Set();
 // The room the app has selected, per vacuum — the "clean this room" action
@@ -10,6 +14,7 @@ const pausedStates = new Map();
 let roborock = null;
 let pollTimer = null;
 let pollInFlight = false;
+let mapTimer = null;
 let savedApi = null;
 let log = null;
 let loginState = { step: "idle" };
@@ -85,6 +90,37 @@ function duidFromId(id) {
 function pruneLastStates(activeDuids) {
   const staleKeys = [...lastStates.keys()].filter((key) => !activeDuids.has(duidFromId(key)));
   for (const key of staleKeys) lastStates.delete(key);
+}
+
+function mapCachePath(duid) {
+  const dir = process.env.DOIMUS_DATA || path.join(os.homedir(), ".doimus");
+  return path.join(dir, `doimus-roborock-map-${duid}.png`);
+}
+
+async function refreshMap(duid, switchId, api) {
+  if (!roborock || !api || typeof api.updateDeviceImage !== "function") return;
+  let png = null;
+  try {
+    const raw = await roborock.getMap(duid);
+    const rendered = buildMapPng(raw, { scale: 2 });
+    png = rendered.png;
+    try {
+      const file = mapCachePath(duid);
+      fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(file, png, { mode: 0o600 });
+    } catch (err) {
+      log("debug", `Could not cache map for ${duid}: ${err.message}`);
+    }
+    log("info", `Updated map for ${duid} (${rendered.roomCount} room(s))`);
+  } catch (err) {
+    log("debug", `Map fetch failed for ${duid}: ${err.message}`);
+    try {
+      png = fs.readFileSync(mapCachePath(duid));
+    } catch (_) {
+      png = null;
+    }
+  }
+  if (png) api.updateDeviceImage(switchId, "map_latest", png, "image/png");
 }
 
 function publishIfChanged(id, state, api) {
@@ -431,7 +467,20 @@ module.exports = {
       } catch (err) {
         log("debug", `Initial status error for ${duid}: ${err.message}`);
       }
+      refreshMap(duid, deviceId(duid), api).catch((err) =>
+        log("debug", `Map refresh error for ${duid}: ${err.message}`),
+      );
     }
+    if (mapTimer) clearInterval(mapTimer);
+    mapTimer = setInterval(() => {
+      if (!roborock) return;
+      for (const device of roborock.getVacuumList()) {
+        refreshMap(device.duid, deviceId(device.duid), api).catch((err) =>
+          log("debug", `Map refresh error for ${device.duid}: ${err.message}`),
+        );
+      }
+    }, 10 * 60 * 1000);
+    mapTimer.unref();
 
     api.onCommand(async (id, key, value) => {
       if (!id.startsWith(ID_PREFIX) || !id.endsWith(ID_SUFFIX)) return;
@@ -521,6 +570,10 @@ module.exports = {
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
+    }
+    if (mapTimer) {
+      clearInterval(mapTimer);
+      mapTimer = null;
     }
     pollInFlight = false;
     if (roborock) {
