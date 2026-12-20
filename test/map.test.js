@@ -63,8 +63,6 @@ test("parses the map grid, rooms, robot and charger", () => {
   assert.equal(map.height, 4);
   assert.equal(map.top, 100);
   assert.equal(map.left, 200);
-  assert.equal(map.mapIndex, 3);
-  assert.equal(map.mapSequence, 4);
   assert.equal(map.rooms.length, 2);
   const room16 = map.rooms.find((r) => r.id === 16);
   assert.ok(room16);

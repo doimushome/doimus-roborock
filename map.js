@@ -46,10 +46,6 @@ function parseMap(raw) {
   if (buf.length < 20) throw new Error("Map blob is too short");
   const headerLength = buf.readUInt16LE(2);
   const parsed = {
-    majorVersion: buf.readUInt16LE(8),
-    minorVersion: buf.readUInt16LE(10),
-    mapIndex: buf.readInt32LE(12),
-    mapSequence: buf.readInt32LE(16),
     width: 0,
     height: 0,
     top: 0,
@@ -235,4 +231,4 @@ function buildMapPng(raw, options = {}) {
   return { ...renderMapPng(parsed, options), map: parsed };
 }
 
-module.exports = { parseMap, renderMapPng, buildMapPng, encodePng };
+module.exports = { parseMap, buildMapPng };
