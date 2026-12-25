@@ -15,7 +15,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const { RoborockLocal } = require("./roborockLocal");
+const { RoborockLocal, buildBody, encryptPayload } = require("./roborockLocal");
 const { sessionKey } = require("./roborockCrypto");
 
 const API_V3_SIGN = "api/v3/key/sign";
@@ -192,7 +192,6 @@ class RoborockAPI {
     this.mapParts = new Map();
 
     this.onDeviceUpdate = null;
-    this._lastLoginError = null;
   }
 
   debug(msg) {
@@ -209,10 +208,7 @@ class RoborockAPI {
         .update(this.deviceIdentifier)
         .digest()
         .toString("base64"),
-      header_clientlang: DEFAULT_HEADERS.header_clientlang,
-      header_appversion: DEFAULT_HEADERS.header_appversion,
-      header_phonemodel: DEFAULT_HEADERS.header_phonemodel,
-      header_phonesystem: DEFAULT_HEADERS.header_phonesystem,
+      ...DEFAULT_HEADERS,
     };
     if (this.authToken) headers.Authorization = this.authToken;
     return headers;
@@ -693,7 +689,6 @@ class RoborockAPI {
         const msg =
           "Roborock did not report which region this account is in, and none is configured. " +
           "Set the account country and country code in the plugin settings.";
-        this._lastLoginError = msg;
         this.log.error(msg);
         return { ok: false, twoStep: true, error: msg };
       }
@@ -732,9 +727,9 @@ class RoborockAPI {
   async _login() {
     const signature = await this._requestSignature();
     if (!signature) {
-      this._lastLoginError = "Failed to obtain login signature.";
-      this.log.error(this._lastLoginError);
-      return { ok: false, twoStep: false, error: this._lastLoginError };
+      const signatureError = "Failed to obtain login signature.";
+      this.log.error(signatureError);
+      return { ok: false, twoStep: false, error: signatureError };
     }
     const { s, k } = signature;
     try {
@@ -757,13 +752,13 @@ class RoborockAPI {
       if (res && res.code === 2031) {
         return { ok: false, twoStep: true, error: res.msg || "two-step verification required" };
       }
-      this._lastLoginError = `Login failed: ${JSON.stringify(res)}`;
-      this.log.error(this._lastLoginError);
-      return { ok: false, twoStep: false, error: this._lastLoginError };
+      const loginError = `Login failed: ${JSON.stringify(res)}`;
+      this.log.error(loginError);
+      return { ok: false, twoStep: false, error: loginError };
     } catch (err) {
-      this._lastLoginError = `Login error: ${err.message}`;
-      this.log.error(this._lastLoginError);
-      return { ok: false, twoStep: false, error: this._lastLoginError };
+      const loginError = `Login error: ${err.message}`;
+      this.log.error(loginError);
+      return { ok: false, twoStep: false, error: loginError };
     }
   }
 
@@ -1108,21 +1103,15 @@ class RoborockAPI {
   _encodeCloudRequest(duid, inner, timestamp) {
     const localKey = this.localKeys.get(duid);
     if (!localKey) return null;
-    const payloadStr = JSON.stringify({ dps: { 101: JSON.stringify(inner) }, t: timestamp });
-    const aesKey = sessionKey(timestamp, localKey);
-    const cipher = crypto.createCipheriv("aes-128-ecb", aesKey, null);
-    const encrypted = Buffer.concat([cipher.update(payloadStr), cipher.final()]);
-    const { seq: currentSeq, random: currentRandom } = _nextSeq();
-    const msg = Buffer.alloc(23 + encrypted.length);
-    msg.write("1.0");
-    msg.writeUint32BE(currentSeq, 3);
-    msg.writeUint32BE(currentRandom, 7);
-    msg.writeUint32BE(timestamp, 11);
-    msg.writeUint16BE(101, 15);
-    msg.writeUint16BE(encrypted.length, 17);
-    encrypted.copy(msg, 19);
-    msg.writeUint32BE(zlib.crc32(msg.subarray(0, msg.length - 4)), msg.length - 4);
-    return msg;
+    const payload = JSON.stringify({ dps: { 101: JSON.stringify(inner) }, t: timestamp });
+    const { seq, random } = _nextSeq();
+    return buildBody({
+      seq,
+      random,
+      timestamp,
+      protocol: 101,
+      payload: encryptPayload(payload, timestamp, localKey),
+    });
   }
 
   // Fetch the active map blob over the cloud RPC channel.
@@ -1230,30 +1219,6 @@ class RoborockAPI {
     return this.sendCommand(duid, "change_sound_volume", [volume]);
   }
 
-  // The reads behind those settings.
-  async getCarpetMode(duid) {
-    return this.sendCommand(duid, "get_carpet_mode", []);
-  }
-
-  async getChildLockStatus(duid) {
-    return this.sendCommand(duid, "get_child_lock_status", []);
-  }
-
-  async getSoundVolume(duid) {
-    return this.sendCommand(duid, "get_sound_volume", []);
-  }
-
-  // The rooms the vacuum knows, as [segmentId, iotId, type] triples. The
-  // names come from the cloud's room list, matched on the iot id.
-  async getRoomMapping(duid) {
-    return this.sendCommand(duid, "get_room_mapping", []);
-  }
-
-  // The maps the vacuum has, and which one it is on.
-  async getMultiMapsList(duid) {
-    return this.sendCommand(duid, "get_multi_maps_list", []);
-  }
-
   // The room names, matched on the iot id the vacuum reports. The cloud
   // holds them; the inventory keeps them for when the cloud is not there.
   _buildRoomNames() {
@@ -1265,9 +1230,10 @@ class RoborockAPI {
     }
   }
 
-  // The rooms this vacuum knows, with their names.
+  // The rooms this vacuum knows, as [segmentId, iotId, type] triples, with
+  // their names from the cloud's room list, matched on the iot id.
   async getRooms(duid) {
-    const mapping = await this.getRoomMapping(duid);
+    const mapping = await this.sendCommand(duid, "get_room_mapping", []);
     if (!Array.isArray(mapping)) return [];
 
     const rooms = [];
@@ -1280,9 +1246,9 @@ class RoborockAPI {
     return rooms;
   }
 
-  // The maps the vacuum has.
+  // The maps the vacuum has, and which one it is on.
   async getMaps(duid) {
-    const list = await this.getMultiMapsList(duid);
+    const list = await this.sendCommand(duid, "get_multi_maps_list", []);
     const first = Array.isArray(list) ? list[0] : list;
     const infos = first?.map_info || [];
     return infos.map((info) => ({
@@ -1297,7 +1263,7 @@ class RoborockAPI {
     const settings = { carpet_mode: false, child_lock: false, sound_volume: 0 };
 
     try {
-      const carpet = await this.getCarpetMode(duid);
+      const carpet = await this.sendCommand(duid, "get_carpet_mode", []);
       const mode = Array.isArray(carpet) ? carpet[0] : carpet;
       if (mode && typeof mode.enable === "number") settings.carpet_mode = mode.enable === 1;
     } catch (_) {
@@ -1305,14 +1271,14 @@ class RoborockAPI {
     }
 
     try {
-      const lock = await this.getChildLockStatus(duid);
+      const lock = await this.sendCommand(duid, "get_child_lock_status", []);
       if (lock && typeof lock.lock_status === "number") settings.child_lock = lock.lock_status === 1;
     } catch (_) {
       /* the vacuum may not have this setting */
     }
 
     try {
-      const volume = await this.getSoundVolume(duid);
+      const volume = await this.sendCommand(duid, "get_sound_volume", []);
       const value = Array.isArray(volume) ? volume[0] : volume;
       if (typeof value === "number") settings.sound_volume = value;
     } catch (_) {

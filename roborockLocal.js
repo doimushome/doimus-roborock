@@ -32,7 +32,7 @@ const crypto = require("crypto");
 const net = require("net");
 const zlib = require("zlib");
 
-const { encodeTimestamp, sessionKey } = require("./roborockCrypto");
+const { sessionKey } = require("./roborockCrypto");
 
 const LOCAL_PORT = 58867;
 const CONNECT_TIMEOUT_MS = 3000;
@@ -360,4 +360,4 @@ class RoborockLocal {
   }
 }
 
-module.exports = { RoborockLocal, buildFrame, buildBody, parseFrame, encryptPayload, decryptPayload, PROTOCOL, LOCAL_PORT };
+module.exports = { RoborockLocal, buildFrame, buildBody, parseFrame, encryptPayload, decryptPayload, PROTOCOL };

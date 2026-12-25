@@ -123,16 +123,12 @@ function cellColor(v, roomColor) {
   return UNKNOWN;
 }
 
-function crc32(buf) {
-  return zlib.crc32(buf) >>> 0;
-}
-
 function pngChunk(type, data) {
   const length = Buffer.alloc(4);
   length.writeUInt32BE(data.length, 0);
   const typeBuf = Buffer.from(type, "ascii");
   const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  crc.writeUInt32BE(zlib.crc32(Buffer.concat([typeBuf, data])) >>> 0, 0);
   return Buffer.concat([length, typeBuf, data, crc]);
 }
 

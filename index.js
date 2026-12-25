@@ -82,7 +82,7 @@ function deviceId(duid) {
 
 // The duid back out of a device id.
 function duidFromId(id) {
-  return id.slice(ID_PREFIX.length, id.length - ID_SUFFIX.length);
+  return id.slice(ID_PREFIX.length, -ID_SUFFIX.length);
 }
 
 // Drop cached state for devices the cloud no longer reports so the map cannot
@@ -138,21 +138,7 @@ function pushDeviceState(duid, status, api) {
   const isLowBattery = typeof status.battery === "number" && status.battery < 20;
   pausedStates.set(duid, state.paused);
 
-  publishIfChanged(
-    deviceId(duid),
-    {
-      on: state.on,
-      paused: state.paused,
-      charging: state.charging,
-      dust_collection: state.dust_collection,
-      washing: state.washing,
-      fan_power: state.fan_power,
-      error_code: state.error_code,
-      battery: state.battery,
-      battery_low: isLowBattery,
-    },
-    api,
-  );
+  publishIfChanged(deviceId(duid), { ...state, battery_low: isLowBattery }, api);
 }
 
 module.exports = {

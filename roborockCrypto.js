@@ -29,4 +29,4 @@ function sessionKey(timestamp, localKey) {
   return md5bin(encodeTimestamp(timestamp) + localKey + SALT);
 }
 
-module.exports = { SALT, md5bin, encodeTimestamp, sessionKey };
+module.exports = { encodeTimestamp, sessionKey };
