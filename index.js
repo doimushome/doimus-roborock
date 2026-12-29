@@ -567,6 +567,9 @@ module.exports = {
       roborock = null;
     }
     registeredDevices.clear();
+    lastStates.clear();
+    selectedRooms.clear();
+    pausedStates.clear();
   },
 
   async setConfig(cfg) {

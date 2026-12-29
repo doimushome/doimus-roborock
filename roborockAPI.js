@@ -1333,6 +1333,16 @@ class RoborockAPI {
     }
     this.mapPendingRequests.clear();
     this.mapParts.clear();
+    this.homeData = null;
+    this.devices = [];
+    this.products = [];
+    this.localKeys.clear();
+    this.hostMap.clear();
+    this.deviceModels.clear();
+    this.roomNames.clear();
+    this.userData = null;
+    this.rriot = null;
+    this.authToken = null;
   }
 }
 

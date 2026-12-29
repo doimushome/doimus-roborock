@@ -1,6 +1,6 @@
 {
   "name": "doimus-roborock",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "Doimus plugin for Roborock vacuum cleaners via cloud API",
   "license": "Apache-2.0",
   "main": "index.js",
